@@ -1,0 +1,83 @@
+# Phone Tablet
+
+Use an Android phone as a pen tablet for your Linux laptop over USB. The laptop sees a real tablet
+with a pressure axis, so Krita / GIMP / Photoshop (Wine) work normally. The phone has no pressure
+sensor, so the app *simulates* pressure (see below).
+
+```
+phone touch -> Android app --TCP over USB (adb reverse)--> phonetablet daemon --uinput--> virtual pen tablet
+```
+
+## Setup (about 5 minutes, once)
+
+On the laptop:
+
+```
+./setup.sh
+```
+
+That's the whole thing. It installs adb, allows virtual tablets (asks for sudo once), installs the
+daemon as a background service that starts at every login, and then offers to build and install
+the phone app for you (no Android Studio needed; it fetches JDK 17 and the Android SDK itself).
+
+The only thing it can't do for you is switch on USB debugging on the phone, once:
+Settings > About phone > tap *Build number* 7 times, then Settings > System > Developer options > *USB debugging*.
+The script tells you this while it builds, and then waits for the phone.
+
+## Daily use
+
+Plug the phone in. The app opens by itself and the side panel turns green. Draw in the grey pad.
+That's it: nothing to start on either device.
+
+If the phone shows "Waiting for the laptop", it lists what to check. On the laptop:
+`phonetablet status` / `phonetablet logs`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `phonetablet status` | Is the background service running? |
+| `phonetablet logs` | Live log (shows plain-language hints like "tap Allow on the phone") |
+| `phonetablet aspect 16:10` | Set the screen shape the pad matches (default `auto` detects it) |
+| `phonetablet phone` | Rebuild + reinstall the phone app (e.g. after an update) |
+| `phonetablet restart` / `stop` / `start` | Control the service |
+| `phonetablet uninstall` | Remove everything |
+
+To update: unzip the new version and run `./setup.sh` again.
+
+## Pressure ideas (all combine by multiplying)
+
+| Control | What it does |
+|---|---|
+| **Volume +/-** | Base pressure, 5% steps. The left slider shows and sets the same value. |
+| **Slider** (left) | Drag with your other thumb while drawing. |
+| **Speed** | Slow = heavy, fast = light, like a real pen. Gives natural tapered flicks. |
+| **Contact** | Uses finger contact area, auto-calibrated. Only works if your screen reports touch size; leave off otherwise. |
+| **Ramp in** | Pressure eases in over the first ~140 ms, so strokes start softly. |
+| **Taper out** | When you lift, a short fading tail is played so strokes end thin. |
+| **Eraser** | Switches the tool to the pen's eraser end. |
+| **Stylus btn** | Hold = the pen's side button. Bind it in Krita (e.g. pan, eyedropper). |
+
+The ring that follows your finger grows with the pressure being sent. Only the first finger draws.
+
+## Krita tips
+- Settings > Configure Krita > Tablet Settings > *Tablet Tester* to check pressure is arriving.
+- If pressure is dead on Wayland, use a recent Krita (5.2+) and leave the Tablet Input API on its default.
+- Krita's own pressure curve (Tablet Settings > Pressure Curve) is the place to fine-tune the feel.
+- With several monitors, map the tablet to the right screen in your desktop's tablet settings
+  (KDE: System Settings > Drawing Tablet).
+
+## Troubleshooting
+- **Service won't start, log says `Cannot open /dev/uinput`:** log out and back in once (the permission
+  rule applies to new sessions), or run `sudo setfacl -m u:$USER:rw /dev/uinput`.
+- **`adb devices` shows `no permissions`:** `sudo pacman -S android-udev`, replug.
+- **Phone says `unauthorized`:** tap *Allow* on the phone's prompt (tick *Always allow*).
+- **Strokes look stretched:** `phonetablet aspect W:H` with the right shape, and map the tablet to the right screen.
+- **App didn't open on plug-in:** open it once by hand; make sure it's installed (`phonetablet phone`).
+- **Different port:** change `--port` in `~/.config/phonetablet/env` (`PHONETABLET_ARGS=--port N`) and `PORT` in `MainActivity.kt`.
+- **Debug without a device:** `python3 daemon/phonetablet.py --dry-run --no-adb` prints the events.
+
+## Files
+- `setup.sh`, `install-phone.sh`, `uninstall.sh`, `common.sh` - setup tooling
+- `daemon/phonetablet.py` - laptop daemon (stdlib only); the protocol is documented at the top
+- `android/` - Kotlin app, no external dependencies, Gradle wrapper pinned. `PressureEngine.kt` has all the pressure logic.
