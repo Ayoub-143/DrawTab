@@ -21,6 +21,9 @@ class PressureEngine {
     var useRamp = true
     var useTaper = true
 
+    /** Precision mode: pressure is locked at 100%, all other modes ignored. */
+    var fixedMax = false
+
     private var startTime = 0L
     private var lastTime = 0L
     private var lastX = 0f
@@ -82,6 +85,7 @@ class PressureEngine {
             val s = t * t * (3f - 2f * t)                     // smoothstep
             p *= 0.3f + 0.7f * s
         }
+        if (fixedMax) return 1f
         return p.coerceIn(0.02f, 1f)
     }
 

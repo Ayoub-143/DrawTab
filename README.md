@@ -55,12 +55,16 @@ To update: unzip the new version and run `./setup.sh` again.
 | **Contact** | Uses finger contact area, auto-calibrated. Only works if your screen reports touch size; leave off otherwise. |
 | **Ramp in** | Pressure eases in over the first ~140 ms, so strokes start softly. |
 | **Taper out** | When you lift, a short fading tail is played so strokes end thin. |
+| **Precision** | For accurate placement. Pressure locked at 100%. Your finger only *aims* (crosshair on the phone, brush outline on the laptop, no ink). Hold the big **INK** button with your other thumb to draw. |
 | **Eraser** | Switches the tool to the pen's eraser end. |
 | **Stylus btn** | Hold = the pen's side button. Bind it in Krita (e.g. pan, eyedropper). |
 
 The ring that follows your finger grows with the pressure being sent. Only the first finger draws.
 
 ## Krita tips
+- **Hyprland / other Wayland compositors:** if Krita's Tablet Tester only shows "pen near / pen away", run Krita in X11 mode:
+  `QT_QPA_PLATFORM=xcb krita`. To make the app-menu launcher do that, run:
+  `mkdir -p ~/.local/share/applications && sed 's|^Exec=|Exec=env QT_QPA_PLATFORM=xcb |' /usr/share/applications/org.kde.krita.desktop > ~/.local/share/applications/org.kde.krita.desktop`
 - Settings > Configure Krita > Tablet Settings > *Tablet Tester* to check pressure is arriving.
 - If pressure is dead on Wayland, use a recent Krita (5.2+) and leave the Tablet Input API on its default.
 - Krita's own pressure curve (Tablet Settings > Pressure Curve) is the place to fine-tune the feel.

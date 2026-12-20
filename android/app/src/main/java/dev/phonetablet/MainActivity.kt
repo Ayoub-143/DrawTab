@@ -2,6 +2,7 @@ package dev.phonetablet
 
 import android.app.Activity
 import android.content.SharedPreferences
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,7 +15,9 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -31,7 +34,9 @@ class MainActivity : Activity() {
     private lateinit var link: Link
     private lateinit var pad: PadView
     private lateinit var slider: LevelSlider
+    private lateinit var inkButton: Button
     private lateinit var status: TextView
+    private val pressureToggles = mutableListOf<CheckBox>()
     private var eraser = false
     private var stylusButton = false
 
@@ -63,16 +68,31 @@ class MainActivity : Activity() {
             it.level = engine.level
             it.onUserChange = { v -> setLevel(v) }
         }
+        inkButton = holdButton("INK\n(hold)") { held -> pad.setInkHeld(held) }.apply {
+            textSize = 16f
+            addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
+                if (Build.VERSION.SDK_INT >= 29) {
+                    v.systemGestureExclusionRects = listOf(Rect(0, 0, r - l, b - t))
+                }
+            }
+        }
+
+        // Left strip: pressure slider normally, big INK button in precision mode.
+        val left = FrameLayout(this)
+        left.addView(slider, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        left.addView(inkButton, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(0xFF000000.toInt())
             isMotionEventSplittingEnabled = true   // slider / buttons / pad can be touched at once
         }
-        root.addView(slider, LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.MATCH_PARENT))
+        root.addView(left, LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.MATCH_PARENT))
         root.addView(pad, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         root.addView(buildSidePanel(), LinearLayout.LayoutParams(dp(132), LinearLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
+
+        applyPrecision(prefs.getBoolean("precision", false))
         goImmersive()
     }
 
@@ -113,6 +133,18 @@ class MainActivity : Activity() {
         prefs.edit().putFloat("level", lv).apply()
     }
 
+    // ------------------------------------------------------------------ precision mode
+
+    /** Precision = pressure locked at 100% + finger only aims + hold INK to draw. */
+    private fun applyPrecision(on: Boolean) {
+        engine.fixedMax = on
+        pad.aimMode = on
+        slider.visibility = if (on) View.GONE else View.VISIBLE
+        inkButton.visibility = if (on) View.VISIBLE else View.GONE
+        pressureToggles.forEach { it.visibility = if (on) View.GONE else View.VISIBLE }
+        savePref("precision", on)
+    }
+
     // ------------------------------------------------------------------ side panel
 
     private fun buildSidePanel(): View {
@@ -128,38 +160,25 @@ class MainActivity : Activity() {
         updateStatus(false)
         col.addView(status)
 
-        col.addView(toggle("Eraser", false) { on ->
+        val toggles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        toggles.addView(toggle("Precision", prefs.getBoolean("precision", false)) { applyPrecision(it) })
+        toggles.addView(toggle("Eraser", false) { on ->
             eraser = on
             link.send("E ${if (on) 1 else 0}\n")
         })
-        col.addView(toggle("Speed", engine.useSpeed) { engine.useSpeed = it; savePref("speed", it) })
-        col.addView(toggle("Contact", engine.useContact) { engine.useContact = it; savePref("contact", it) })
-        col.addView(toggle("Ramp in", engine.useRamp) { engine.useRamp = it; savePref("ramp", it) })
-        col.addView(toggle("Taper out", engine.useTaper) { engine.useTaper = it; savePref("taper", it) })
+        pressureToggles += toggle("Speed", engine.useSpeed) { engine.useSpeed = it; savePref("speed", it) }
+        pressureToggles += toggle("Contact", engine.useContact) { engine.useContact = it; savePref("contact", it) }
+        pressureToggles += toggle("Ramp in", engine.useRamp) { engine.useRamp = it; savePref("ramp", it) }
+        pressureToggles += toggle("Taper out", engine.useTaper) { engine.useTaper = it; savePref("taper", it) }
+        pressureToggles.forEach { toggles.addView(it) }
 
-        col.addView(View(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val scroll = ScrollView(this).apply { addView(toggles) }
+        col.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val stylus = Button(this).apply {
-            text = "Stylus btn"
-            textSize = 12f
-            setAllCaps(false)
-            setOnTouchListener { v, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        v.isPressed = true
-                        stylusButton = true
-                        link.send("S 1\n")
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.isPressed = false
-                        stylusButton = false
-                        link.send("S 0\n")
-                    }
-                }
-                true
-            }
-        }
-        col.addView(stylus)
+        col.addView(holdButton("Stylus btn") { held ->
+            stylusButton = held
+            link.send("S ${if (held) 1 else 0}\n")
+        })
 
         col.addView(TextView(this).apply {
             text = "Vol +/- = pressure"
@@ -170,12 +189,33 @@ class MainActivity : Activity() {
         return col
     }
 
+    /** A button that is "held" while touched (also works while another finger is on the pad). */
+    private fun holdButton(label: String, onHold: (Boolean) -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 12f
+            setAllCaps(false)
+            setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.isPressed = true
+                        onHold(true)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.isPressed = false
+                        onHold(false)
+                    }
+                }
+                true
+            }
+        }
+
     private fun toggle(label: String, initial: Boolean, onChange: (Boolean) -> Unit): CheckBox =
         CheckBox(this).apply {
             text = label
             textSize = 13f
             setTextColor(0xFFDDDDDD.toInt())
-            minHeight = dp(36)
+            minHeight = dp(34)
             isChecked = initial
             setOnCheckedChangeListener { _, checked -> onChange(checked) }
         }

@@ -8,14 +8,19 @@ import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * The drawing surface. Only the first finger draws; extra fingers are ignored (cheap palm rejection).
+ * The drawing surface. Only the first finger is tracked; extra fingers are ignored.
  * The active pad is letterboxed to the laptop screen's aspect ratio so strokes aren't stretched.
+ *
+ * Normal mode: finger down = pen touching.
+ * Aim (precision) mode: the finger only AIMS (pen hovers, you see the brush outline on the laptop
+ * and a crosshair here). Strokes are drawn only while the INK button is held with the other hand.
  */
 class PadView(
     context: Context,
@@ -34,10 +39,23 @@ class PadView(
     private val pad = RectF()
     private val handler = Handler(Looper.getMainLooper())
 
-    private var pointerId = -1
+    private var pointerId = -1          // the finger we follow
+    private var inking = false          // a stroke (pen touching) is in progress
+    private var inkHeld = false         // INK button state (aim mode)
+
+    var aimMode = false
+        set(v) {
+            if (field == v) return
+            if (inking) stopInk(false)
+            field = v
+            inkHeld = false
+            invalidate()
+        }
+
     private var lastP = 0.5f
     private var lastNx = 0f
     private var lastNy = 0f
+    private var curSize = 0f
     private var touchX = -1f
     private var touchY = -1f
     private var shownP = 0f
@@ -64,6 +82,15 @@ class PadView(
         style = Paint.Style.STROKE
         strokeWidth = 2f * d
     }
+    private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x886AA9FF.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * d
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFFF6A5C.toInt()
+        style = Paint.Style.FILL
+    }
 
     fun setConnected(c: Boolean) {
         connected = c
@@ -75,6 +102,15 @@ class PadView(
         aspect = w.toFloat() / h
         aspectLabel = "$w:$h"
         computePad()
+        invalidate()
+    }
+
+    /** INK button (aim mode): hold to draw at the aimed position. */
+    fun setInkHeld(held: Boolean) {
+        inkHeld = held
+        if (!aimMode || pointerId < 0) return
+        if (held && !inking) startInk(SystemClock.uptimeMillis())
+        else if (!held && inking) stopInk(false)
         invalidate()
     }
 
@@ -115,16 +151,21 @@ class PadView(
         val r = 14f * d
         c.drawRoundRect(pad, r, r, padPaint)
         c.drawRoundRect(pad, r, r, borderPaint)
+
         if (pointerId < 0 && !tailActive) {
-            val lines = if (connected) {
-                listOf("draw here  ·  $aspectLabel")
-            } else {
-                listOf(
+            val lines = when {
+                !connected -> listOf(
                     "Waiting for the laptop…", "",
                     "1. Plug in the USB cable",
                     "2. Turn on USB debugging (first time only)",
                     "3. Check the laptop side:  phonetablet status",
                 )
+                aimMode -> listOf(
+                    "PRECISION MODE  ·  $aspectLabel", "",
+                    "Move a finger to AIM: the cursor follows, no ink.",
+                    "Hold INK with your other thumb to draw.",
+                )
+                else -> listOf("draw here  ·  $aspectLabel")
             }
             val lh = 20f * d
             var y = pad.centerY() - lh * (lines.size - 1) / 2f
@@ -133,9 +174,17 @@ class PadView(
                 y += lh
             }
         }
+
         if (touchX >= 0f) {
-            // ring grows with the pressure being sent, so you can see what the app is doing
-            c.drawCircle(touchX, touchY, (10f + 34f * shownP) * d, ringPaint)
+            if (aimMode) {
+                c.drawLine(pad.left, touchY, pad.right, touchY, crossPaint)
+                c.drawLine(touchX, pad.top, touchX, pad.bottom, crossPaint)
+                c.drawCircle(touchX, touchY, 14f * d, ringPaint)
+                if (inking) c.drawCircle(touchX, touchY, 6f * d, dotPaint)
+            } else {
+                // ring grows with the pressure being sent, so you can see what the app is doing
+                c.drawCircle(touchX, touchY, (10f + 34f * shownP) * d, ringPaint)
+            }
         }
     }
 
@@ -146,17 +195,16 @@ class PadView(
             MotionEvent.ACTION_DOWN -> {
                 finishTailNow()
                 pointerId = e.getPointerId(0)
-                val nx = normX(e.getX(0))
-                val ny = normY(e.getY(0))
-                engine.begin(e.eventTime, nx, ny, e.getSize(0))
-                val p = engine.update(e.eventTime, nx, ny, e.getSize(0), aspect)
-                lastP = p
-                lastNx = nx
-                lastNy = ny
-                shownP = p
+                curSize = e.getSize(0)
+                lastNx = normX(e.getX(0))
+                lastNy = normY(e.getY(0))
                 touchX = e.getX(0)
                 touchY = e.getY(0)
-                link.send("D ${cx(nx)} ${cx(ny)} ${pr(p)}\n")
+                if (!aimMode || inkHeld) {
+                    startInk(e.eventTime)
+                } else {
+                    link.send("H ${cx(lastNx)} ${cx(lastNy)}\n")
+                }
                 invalidate()
             }
 
@@ -165,12 +213,12 @@ class PadView(
                 if (idx < 0) return true
                 val sb = StringBuilder()
                 for (h in 0 until e.historySize) {
-                    appendMove(
+                    sample(
                         sb, e.getHistoricalEventTime(h),
                         e.getHistoricalX(idx, h), e.getHistoricalY(idx, h), e.getHistoricalSize(idx, h),
                     )
                 }
-                appendMove(sb, e.eventTime, e.getX(idx), e.getY(idx), e.getSize(idx))
+                sample(sb, e.eventTime, e.getX(idx), e.getY(idx), e.getSize(idx))
                 link.send(sb.toString())
                 touchX = e.getX(idx)
                 touchY = e.getY(idx)
@@ -178,31 +226,47 @@ class PadView(
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
-                if (e.getPointerId(e.actionIndex) == pointerId) endStroke(e.eventTime)
+                if (e.getPointerId(e.actionIndex) == pointerId) endFinger(e.eventTime)
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (pointerId >= 0) endStroke(e.eventTime)
+                if (pointerId >= 0) endFinger(e.eventTime)
             }
         }
         return true
     }
 
-    private fun appendMove(sb: StringBuilder, t: Long, x: Float, y: Float, size: Float) {
+    /** One position sample: a stroke point while inking, otherwise a hover (aim) point. */
+    private fun sample(sb: StringBuilder, t: Long, x: Float, y: Float, size: Float) {
         val nx = normX(x)
         val ny = normY(y)
-        val p = engine.update(t, nx, ny, size, aspect)
-        lastP = p
         lastNx = nx
         lastNy = ny
-        shownP = p
-        sb.append("M ").append(cx(nx)).append(' ').append(cx(ny)).append(' ').append(pr(p)).append('\n')
+        curSize = size
+        if (inking) {
+            val p = engine.update(t, nx, ny, size, aspect)
+            lastP = p
+            shownP = p
+            sb.append("M ").append(cx(nx)).append(' ').append(cx(ny)).append(' ').append(pr(p)).append('\n')
+        } else {
+            sb.append("H ").append(cx(nx)).append(' ').append(cx(ny)).append('\n')
+        }
     }
 
-    private fun endStroke(time: Long) {
-        pointerId = -1
-        touchX = -1f
-        if (engine.useTaper) {
+    private fun startInk(time: Long) {
+        finishTailNow()
+        engine.begin(time, lastNx, lastNy, curSize)
+        val p = engine.update(time, lastNx, lastNy, curSize, aspect)
+        lastP = p
+        shownP = p
+        inking = true
+        link.send("D ${cx(lastNx)} ${cx(lastNy)} ${pr(p)}\n")
+    }
+
+    /** End the stroke. allowTail = play the fading tail (only when the finger itself lifted). */
+    private fun stopInk(allowTail: Boolean, time: Long = SystemClock.uptimeMillis()) {
+        inking = false
+        if (allowTail && !aimMode && engine.useTaper) {
             tailSteps = engine.taperOffsets(time, aspect)
             tailIndex = 0
             tailActive = true
@@ -210,6 +274,12 @@ class PadView(
         } else {
             link.send("U\n")
         }
+    }
+
+    private fun endFinger(time: Long) {
+        pointerId = -1
+        touchX = -1f
+        if (inking) stopInk(true, time)
         invalidate()
     }
 

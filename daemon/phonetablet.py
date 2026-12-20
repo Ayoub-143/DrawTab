@@ -162,6 +162,7 @@ class Pen:
         self.stylus = False
         self.owner = None
         self.timer = None
+        self.last_activity = 0.0
 
     def _xy(self, x, y):
         x = min(max(x, 0), COORD_MAX)
@@ -186,6 +187,9 @@ class Pen:
                         self._pen_down(x, y, p)
                     else:
                         self.sink.frame([(EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, y), (EV_ABS, ABS_PRESSURE, p)])
+                elif cmd == "H" and len(parts) >= 3:
+                    x, y = self._xy(int(parts[1]), int(parts[2]))
+                    self._hover(x, y)
                 elif cmd == "U":
                     self._pen_up()
                 elif cmd == "E" and len(parts) >= 2:
@@ -246,18 +250,46 @@ class Pen:
         self.sink.frame([(EV_ABS, ABS_PRESSURE, p), (EV_KEY, BTN_TOUCH, 1)])
         self.down = True
 
+    def _hover(self, x, y):
+        """Pen in range but not touching: the app shows the brush outline so you can aim."""
+        if self.down:
+            self._lift()
+        wanted = BTN_TOOL_RUBBER if self.eraser else BTN_TOOL_PEN
+        if self.prox and self.tool != wanted:
+            self._prox_out()
+        if not self.prox:
+            self._enter_prox(x, y)
+        else:
+            self.sink.frame([(EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, y)])
+        self._arm_linger()
+
     def _pen_up(self):
         if not self.down:
             return
         self._lift()
         self._cancel_timer()
-        self.timer = threading.Timer(PROX_LINGER, self._linger_expired)
+        self._arm_linger()
+
+    def _arm_linger(self):
+        """Leave range PROX_LINGER seconds after the last pen activity."""
+        self.last_activity = time.monotonic()
+        if self.timer is None:
+            self._start_timer(PROX_LINGER)
+
+    def _start_timer(self, delay):
+        self.timer = threading.Timer(delay, self._linger_check)
         self.timer.daemon = True
         self.timer.start()
 
-    def _linger_expired(self):
+    def _linger_check(self):
         with self.lock:
-            if not self.down:
+            self.timer = None
+            if self.down or not self.prox:
+                return
+            remaining = PROX_LINGER - (time.monotonic() - self.last_activity)
+            if remaining > 0.02:
+                self._start_timer(remaining)
+            else:
                 self._prox_out()
 
     def release(self, owner):
