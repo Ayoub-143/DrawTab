@@ -17,7 +17,15 @@ command -v adb >/dev/null 2>&1 || pm_install android-tools adb android-tools
 
 say "2/5  Allowing virtual tablets (uinput) - needs sudo once"
 echo uinput | sudo tee /etc/modules-load.d/uinput.conf >/dev/null
-sudo modprobe uinput
+if [ -e /dev/uinput ] || grep -qs '/uinput' "/lib/modules/$(uname -r)/modules.builtin"; then
+  echo "uinput is already available."
+elif ! sudo modprobe uinput; then
+  echo
+  echo "!! Could not load the uinput kernel module for the running kernel ($(uname -r))."
+  echo "   This usually means the kernel was updated but the PC was not rebooted yet"
+  echo "   (the running kernel's module files are gone). Reboot, then run ./setup.sh again."
+  exit 1
+fi
 echo 'KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"' \
   | sudo tee /etc/udev/rules.d/60-phonetablet-uinput.rules >/dev/null
 sudo udevadm control --reload-rules
