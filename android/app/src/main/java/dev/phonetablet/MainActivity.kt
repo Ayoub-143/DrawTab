@@ -162,6 +162,8 @@ class MainActivity : Activity() {
 
         val toggles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         toggles.addView(toggle("Precision", prefs.getBoolean("precision", false)) { applyPrecision(it) })
+        pad.rememberLast = prefs.getBoolean("lastpoint", true)
+        toggles.addView(toggle("Last point", pad.rememberLast) { pad.rememberLast = it; savePref("lastpoint", it) })
         toggles.addView(toggle("Eraser", false) { on ->
             eraser = on
             link.send("E ${if (on) 1 else 0}\n")

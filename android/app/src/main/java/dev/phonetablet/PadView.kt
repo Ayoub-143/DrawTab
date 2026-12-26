@@ -52,6 +52,20 @@ class PadView(
             invalidate()
         }
 
+    /** Remember where the finger lifted: show a ring there, and snap a nearby new touch onto it. */
+    var rememberLast = true
+        set(v) {
+            field = v
+            if (!v) hasMark = false
+            invalidate()
+        }
+    private var hasMark = false
+    private var markNx = 0f
+    private var markNy = 0f
+    private var snapDx = 0f             // offset applied to the current touch after a snap
+    private var snapDy = 0f
+    private val snapRadius = 22f * d    // ~3.5 mm: close enough to mean "here", not a free jump
+
     private var lastP = 0.5f
     private var lastNx = 0f
     private var lastNy = 0f
@@ -87,6 +101,15 @@ class PadView(
         style = Paint.Style.STROKE
         strokeWidth = 1f * d
     }
+    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xAAFFC857.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * d
+    }
+    private val markDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xAAFFC857.toInt()
+        style = Paint.Style.FILL
+    }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFF6A5C.toInt()
         style = Paint.Style.FILL
@@ -101,6 +124,7 @@ class PadView(
         if (w <= 0 || h <= 0) return
         aspect = w.toFloat() / h
         aspectLabel = "$w:$h"
+        hasMark = false                 // the pad now means a different part of the screen
         computePad()
         invalidate()
     }
@@ -175,6 +199,13 @@ class PadView(
             }
         }
 
+        if (hasMark && rememberLast && pointerId < 0) {
+            val mx = pad.left + markNx * pad.width()
+            val my = pad.top + markNy * pad.height()
+            c.drawCircle(mx, my, snapRadius, markPaint)
+            c.drawCircle(mx, my, 3f * d, markDotPaint)
+        }
+
         if (touchX >= 0f) {
             if (aimMode) {
                 c.drawLine(pad.left, touchY, pad.right, touchY, crossPaint)
@@ -196,10 +227,24 @@ class PadView(
                 finishTailNow()
                 pointerId = e.getPointerId(0)
                 curSize = e.getSize(0)
+                snapDx = 0f
+                snapDy = 0f
                 lastNx = normX(e.getX(0))
                 lastNy = normY(e.getY(0))
                 touchX = e.getX(0)
                 touchY = e.getY(0)
+                if (hasMark && rememberLast) {
+                    val mx = pad.left + markNx * pad.width()
+                    val my = pad.top + markNy * pad.height()
+                    if (Math.hypot((touchX - mx).toDouble(), (touchY - my).toDouble()) <= snapRadius) {
+                        snapDx = markNx - lastNx    // keep this offset for the whole touch so nothing jumps later
+                        snapDy = markNy - lastNy
+                        lastNx = markNx
+                        lastNy = markNy
+                        touchX = mx
+                        touchY = my
+                    }
+                }
                 if (!aimMode || inkHeld) {
                     startInk(e.eventTime)
                 } else {
@@ -220,8 +265,8 @@ class PadView(
                 }
                 sample(sb, e.eventTime, e.getX(idx), e.getY(idx), e.getSize(idx))
                 link.send(sb.toString())
-                touchX = e.getX(idx)
-                touchY = e.getY(idx)
+                touchX = e.getX(idx) + snapDx * pad.width()
+                touchY = e.getY(idx) + snapDy * pad.height()
                 invalidate()
             }
 
@@ -238,8 +283,8 @@ class PadView(
 
     /** One position sample: a stroke point while inking, otherwise a hover (aim) point. */
     private fun sample(sb: StringBuilder, t: Long, x: Float, y: Float, size: Float) {
-        val nx = normX(x)
-        val ny = normY(y)
+        val nx = (normX(x) + snapDx).coerceIn(0f, 1f)
+        val ny = (normY(y) + snapDy).coerceIn(0f, 1f)
         lastNx = nx
         lastNy = ny
         curSize = size
@@ -279,6 +324,11 @@ class PadView(
     private fun endFinger(time: Long) {
         pointerId = -1
         touchX = -1f
+        if (rememberLast) {
+            hasMark = true
+            markNx = lastNx
+            markNy = lastNy
+        }
         if (inking) stopInk(true, time)
         invalidate()
     }

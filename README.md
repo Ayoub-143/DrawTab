@@ -46,6 +46,10 @@ If the phone shows "Waiting for the laptop", it lists what to check. On the lapt
 
 To update: unzip the new version and run `./setup.sh` again.
 
+## Finding your place again
+
+When you lift your finger, a yellow ring stays on the pad where you stopped. Touch down inside the ring (about 3.5 mm) and the pen snaps to that exact point, so the next stroke continues from it instead of a few pixels off. Touch outside the ring and nothing special happens. Turn it off with the **Last point** checkbox. Needs the app rebuilt once: `phonetablet phone`.
+
 ## Limit the drawing area
 
 Want the pen to cover only part of the screen (like picking a screenshot area)?
