@@ -331,6 +331,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print what would be injected, inject nothing")
     ap.add_argument("--selftest", action="store_true", help="draw a test line (no phone needed)")
     ap.add_argument("--debug", action="store_true", help="log every injected pen event")
+    ap.add_argument("--pick-cmd", help="(testing) command that prints 'X Y W H' instead of the drag overlay")
     ap.add_argument("--log", help="write all output to this file (used when running without a window)")
     args = ap.parse_args(load_config_args() + sys.argv[1:])
 
@@ -372,6 +373,24 @@ def main():
     sink = WinSink(core.COORD_MAX, ymax, rect, injector)
     pen = core.Pen(sink, ymax)
 
+    import areasel
+    state = {"conn": None}
+
+    def notify_phone(w, h):
+        conn = state["conn"]
+        if conn is not None:
+            try:
+                conn.sendall(f"A {w} {h}\n".encode())
+            except OSError:
+                pass
+
+    if args.pick_cmd:
+        pick = lambda g: areasel.linux_pick(args.pick_cmd)          # noqa: E731
+    else:
+        pick = areasel.win_pick
+    ctl = areasel.AreaController(pen, lambda: rect, pick, notify_phone, (aw, ah),
+                                 os.path.join(os.path.dirname(HERE), "area.json"))
+
     if args.selftest:
         selftest(pen)
         sink.close()
@@ -388,8 +407,8 @@ def main():
         sys.exit(f"Cannot listen on port {args.port} ({e}). Is Phone Tablet already running?")
     srv.listen(2)
 
+    areasel.start_control_server(ctl, args.port + 1)
     stop = threading.Event()
-    state = {"conn": None}
 
     if not args.no_adb:
         if shutil.which("adb"):
@@ -403,9 +422,12 @@ def main():
     def serve(conn):
         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
-            conn.sendall(f"A {aw} {ah}\n".encode())
+            conn.sendall("A {} {}\n".format(*ctl.current_aspect()).encode())
             with conn.makefile("r", encoding="ascii", errors="replace", newline="\n") as f:
                 for line in f:
+                    if line.startswith("R"):         # phone asked to (re)choose the area
+                        threading.Thread(target=ctl.phone_request, args=(line,), daemon=True).start()
+                        continue
                     pen.handle(conn, line)
         except (OSError, ValueError):
             pass

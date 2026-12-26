@@ -163,11 +163,20 @@ class Pen:
         self.owner = None
         self.timer = None
         self.last_activity = 0.0
+        self.area = (0.0, 0.0, 1.0, 1.0)   # active area as fractions of the whole screen
+
+    def set_area(self, fx, fy, fw, fh):
+        """Limit the pen to a sub-rectangle of the screen (fractions 0..1)."""
+        with self.lock:
+            self.area = (fx, fy, fw, fh)
 
     def _xy(self, x, y):
-        x = min(max(x, 0), COORD_MAX)
-        y = min(max(y, 0), COORD_MAX) * self.ymax // COORD_MAX
-        return x, y
+        fx, fy, fw, fh = self.area
+        u = min(max(x, 0), COORD_MAX) / COORD_MAX
+        v = min(max(y, 0), COORD_MAX) / COORD_MAX
+        tx = round((fx + u * fw) * COORD_MAX)
+        ty = round((fy + v * fh) * self.ymax)
+        return min(max(tx, 0), COORD_MAX), min(max(ty, 0), self.ymax)
 
     def handle(self, owner, line):
         parts = line.split()
@@ -407,6 +416,9 @@ def main():
     ap.add_argument("--no-adb", action="store_true", help="don't run `adb reverse` automatically")
     ap.add_argument("--no-launch", action="store_true", help="don't open the app on the phone when it is plugged in")
     ap.add_argument("--dry-run", action="store_true", help="print events instead of creating a device")
+    ap.add_argument("--screen", help="size/position the tablet is mapped to, as X,Y,W,H (default: ask the compositor)")
+    ap.add_argument("--tablet-output", help="monitor name if the tablet is mapped to a single monitor (e.g. DP-1)")
+    ap.add_argument("--pick-cmd", help="command that prints 'X Y W H' to choose an area (default: slurp / slop)")
     args = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)   # so logs show up live under systemd
 
@@ -415,13 +427,33 @@ def main():
     sink = (PrintSink if args.dry_run else UInputSink)(COORD_MAX, ymax)
     pen = Pen(sink, ymax)
 
+    import areasel
+    if args.screen:
+        fixed = areasel.parse_rect(args.screen)
+        geometry = lambda: fixed                                    # noqa: E731
+    else:
+        geometry = lambda: areasel.linux_geometry(args.tablet_output)   # noqa: E731
+    state = {"conn": None}
+
+    def notify_phone(w, h):
+        conn = state["conn"]
+        if conn is not None:
+            try:
+                conn.sendall(f"A {w} {h}\n".encode())
+            except OSError:
+                pass
+
+    ctl = areasel.AreaController(
+        pen, geometry, lambda g: areasel.linux_pick(args.pick_cmd), notify_phone, (aw, ah),
+        os.path.join(os.path.expanduser("~"), ".config", "phonetablet", "area.json"))
+    areasel.start_control_server(ctl, args.port + 1)
+
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", args.port))
     srv.listen(2)
 
     stop = threading.Event()
-    state = {"conn": None}
 
     if not args.no_adb:
         threading.Thread(target=adb_keeper,
@@ -431,9 +463,12 @@ def main():
     def serve(conn):
         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
-            conn.sendall(f"A {aw} {ah}\n".encode())
+            conn.sendall("A {} {}\n".format(*ctl.current_aspect()).encode())
             with conn.makefile("r", encoding="ascii", errors="replace", newline="\n") as f:
                 for line in f:
+                    if line.startswith("R"):         # phone asked to (re)choose the area
+                        threading.Thread(target=ctl.phone_request, args=(line,), daemon=True).start()
+                        continue
                     pen.handle(conn, line)
         except (OSError, ValueError):
             pass

@@ -175,6 +175,21 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(toggles) }
         col.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        // Active area: "Area" opens a drag-a-box selector on the laptop screen, "Full" undoes it.
+        val areaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun areaButton(label: String, cmd: String) = Button(this).apply {
+            text = label
+            textSize = 12f
+            setAllCaps(false)
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { link.send(cmd) }
+        }
+        areaRow.addView(areaButton("Area", "R\n"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        areaRow.addView(areaButton("Full", "R0\n"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(areaRow)
+
         col.addView(holdButton("Stylus btn") { held ->
             stylusButton = held
             link.send("S ${if (held) 1 else 0}\n")

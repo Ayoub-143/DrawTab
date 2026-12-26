@@ -1,5 +1,5 @@
 # Control the Phone Tablet background service on Windows. Use via phonetablet.cmd:
-#   phonetablet status | logs | start | stop | restart | aspect 16:10 | selftest | phone [rebuild] | uninstall
+#   phonetablet status | logs | start | stop | restart | aspect 16:10 | area | selftest | phone [rebuild] | uninstall
 param([Parameter(Position = 0)][string]$Cmd = "status", [Parameter(Position = 1)][string]$Arg = "")
 $Dest = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Script = Join-Path $Dest "daemon\phonetablet_win.py"
@@ -48,9 +48,19 @@ switch ($Cmd) {
         & $py $Script --selftest --no-adb
         if ($was) { Start-Daemon }
     }
+    "area" {
+        # phonetablet area            drag a box on screen
+        # phonetablet area reset      whole screen again
+        # phonetablet area 200,100,800,500   exact box (X,Y,W,H)
+        $py = (Get-Pyw) -replace 'pythonw\.exe$', 'python.exe'
+        $ar = Join-Path $Dest "daemon\areasel.py"
+        if (-not $Arg -or $Arg -eq "select") { & $py $ar ctl select }
+        elseif ($Arg -in @("reset", "full", "status")) { & $py $ar ctl $Arg }
+        else { & $py $ar ctl set $Arg }
+    }
     "phone" {
         if ($Arg -eq "rebuild") { & (Join-Path $Dest "install-phone.ps1") -Rebuild } else { & (Join-Path $Dest "install-phone.ps1") }
     }
     "uninstall" { & (Join-Path $Dest "uninstall.ps1") }
-    default { Write-Host "usage: phonetablet [status|logs|start|stop|restart|aspect W:H|selftest|phone [rebuild]|uninstall]" }
+    default { Write-Host "usage: phonetablet [status|logs|start|stop|restart|aspect W:H|area|selftest|phone [rebuild]|uninstall]" }
 }

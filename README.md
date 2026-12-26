@@ -39,11 +39,27 @@ If the phone shows "Waiting for the laptop", it lists what to check. On the lapt
 | `phonetablet status` | Is the background service running? |
 | `phonetablet logs` | Live log (shows plain-language hints like "tap Allow on the phone") |
 | `phonetablet aspect 16:10` | Set the screen shape the pad matches (default `auto` detects it) |
+| `phonetablet area` | Drag a box to limit the pen to part of the screen (`area reset` = whole screen) |
 | `phonetablet phone` | Rebuild + reinstall the phone app (e.g. after an update) |
 | `phonetablet restart` / `stop` / `start` | Control the service |
 | `phonetablet uninstall` | Remove everything |
 
 To update: unzip the new version and run `./setup.sh` again.
+
+## Limit the drawing area
+
+Want the pen to cover only part of the screen (like picking a screenshot area)?
+
+1. Tap **Area** on the phone (or run `phonetablet area` on the laptop).
+2. Drag a box on the screen. Esc cancels.
+3. Done: the phone pad now matches that box, and the pen can't leave it.
+
+**Full** on the phone (or `phonetablet area reset`) goes back to the whole screen. Exact numbers also work:
+`phonetablet area 200,100,800,500` (X,Y,width,height in pixels). The area is remembered after a restart.
+
+- Needs `slurp` on Wayland (`sudo pacman -S slurp`; setup tries to install it) or `slop` on X11. Won't work on GNOME Wayland - use the exact-numbers form there.
+- The **Area / Full** buttons need the app rebuilt once: `phonetablet phone`. The command line works without it.
+- More than one monitor? The pen maps to all of them together. If you set Hyprland's `input:tablet:output` to one monitor, start the daemon with the same one: `--tablet-output DP-1`.
 
 ## Pressure ideas (all combine by multiplying)
 

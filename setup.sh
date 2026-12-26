@@ -14,6 +14,10 @@ UNIT_DIR="$HOME/.config/systemd/user"
 say "1/5  Checking tools (adb, python3)"
 command -v python3 >/dev/null 2>&1 || pm_install python python3 python3
 command -v adb >/dev/null 2>&1 || pm_install android-tools adb android-tools
+# area picker for "phonetablet area" (Wayland); optional, so never stop setup if it fails
+if [ -n "${WAYLAND_DISPLAY:-}" ] && ! command -v slurp >/dev/null 2>&1; then
+  ( pm_install slurp slurp slurp ) || echo "Could not install slurp - the area picker needs it (phonetablet area X,Y,W,H still works)."
+fi
 
 say "2/5  Allowing virtual tablets (uinput) - needs sudo once"
 echo uinput | sudo tee /etc/modules-load.d/uinput.conf >/dev/null
@@ -53,9 +57,15 @@ case "${1:-status}" in
     mkdir -p "$HOME/.config/phonetablet"
     echo "PHONETABLET_ARGS=--aspect $2" > "$HOME/.config/phonetablet/env"
     systemctl --user restart phonetablet && echo "aspect set to $2" ;;
+  area)
+    # limit the pen to part of the screen:  area (drag a box) | area reset | area status | area X,Y,W,H
+    case "${2:-select}" in
+      select|reset|full|status) exec python3 "$SHARE/daemon/areasel.py" ctl "${2:-select}" ;;
+      *) exec python3 "$SHARE/daemon/areasel.py" ctl set "${@:2}" ;;
+    esac ;;
   phone)   exec "$SHARE/install-phone.sh" ;;
   uninstall) exec "$SHARE/uninstall.sh" ;;
-  *) echo "usage: phonetablet [status|logs|start|stop|restart|aspect W:H|phone|uninstall]" ;;
+  *) echo "usage: phonetablet [status|logs|start|stop|restart|aspect W:H|area|phone|uninstall]" ;;
 esac
 EOF
 chmod +x "$BIN/phonetablet"
@@ -101,4 +111,4 @@ fi
 
 say "All set"
 echo "Plug in the phone and the app opens by itself. Pressure: volume keys or the slider."
-echo "Commands: phonetablet status | logs | aspect 16:10 | phone | uninstall"
+echo "Commands: phonetablet status | logs | area | aspect 16:10 | phone | uninstall"

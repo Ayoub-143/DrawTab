@@ -40,10 +40,19 @@ A diagonal line with rising pressure is drawn after 3 seconds. If that works, th
 | `phonetablet status` | Is it running? Shows the last log lines |
 | `phonetablet logs` | Live log |
 | `phonetablet aspect 16:10` | Pad shape if the auto-detected one is wrong (`auto` resets it) |
+| `phonetablet area` | Drag a box to limit the pen to part of the screen (`area reset` = whole screen) |
 | `phonetablet selftest` | Draw a test line |
 | `phonetablet phone` | (Re)install the app on the phone |
 | `phonetablet restart` / `stop` / `start` | Control the service |
 | `phonetablet uninstall` | Remove everything |
+
+## Limit the drawing area
+
+1. Tap **Area** on the phone (or run `phonetablet area`).
+2. Drag a box on the screen. Esc or right-click cancels.
+3. The phone pad now matches that box.
+
+**Full** on the phone (or `phonetablet area reset`) goes back. Exact numbers: `phonetablet area 200,100,800,500`. The app buttons need the app reinstalled once (`phonetablet phone rebuild`). The drag overlay uses Python's built-in tkinter (not tested on a real Windows machine yet).
 
 ## Notes and troubleshooting
 - The pen is mapped to your **primary monitor**. To use another area:
