@@ -50,6 +50,15 @@ To update: unzip the new version and run `./setup.sh` again.
 
 When you lift your finger, a yellow ring stays on the pad where you stopped. Touch down inside the ring (about 3.5 mm) and the pen snaps to that exact point, so the next stroke continues from it instead of a few pixels off. Touch outside the ring and nothing special happens. Turn it off with the **Last point** checkbox. Needs the app rebuilt once: `phonetablet phone`.
 
+## Screen view and Big pad
+
+**Screen view:** when you lift your finger, the pad on the phone shows a live picture of your drawing area (the whole screen, or the box from `phonetablet area`). Put your finger down and the picture hides so it doesn't get in the way. About 5 pictures a second, only while your finger is up. Turn it off with the **Screen view** checkbox.
+Needs `grim` on Wayland (`sudo pacman -S grim`, setup tries to install it). On Windows it works without extras. The laptop's cursor shows in the picture on Linux, not on Windows.
+
+**Big pad:** tap **Big pad** in the side panel. The pad takes the whole phone screen, and a small column of mini buttons floats in the top-right corner: **Exit**, **INK** (only in Precision mode), **Stylus**, **Area**, **Full**. Volume keys still change the pressure. **Exit** brings the normal layout back.
+
+Both need the app rebuilt once: `phonetablet phone`.
+
 ## Limit the drawing area
 
 Want the pen to cover only part of the screen (like picking a screenshot area)?

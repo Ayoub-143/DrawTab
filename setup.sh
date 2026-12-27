@@ -18,6 +18,10 @@ command -v adb >/dev/null 2>&1 || pm_install android-tools adb android-tools
 if [ -n "${WAYLAND_DISPLAY:-}" ] && ! command -v slurp >/dev/null 2>&1; then
   ( pm_install slurp slurp slurp ) || echo "Could not install slurp - the area picker needs it (phonetablet area X,Y,W,H still works)."
 fi
+# screen capture for the "Screen view" (Wayland); optional too
+if [ -n "${WAYLAND_DISPLAY:-}" ] && ! command -v grim >/dev/null 2>&1; then
+  ( pm_install grim grim grim ) || echo "Could not install grim - the phone's Screen view needs it (sudo pacman -S grim)."
+fi
 
 say "2/5  Allowing virtual tablets (uinput) - needs sudo once"
 echo uinput | sudo tee /etc/modules-load.d/uinput.conf >/dev/null

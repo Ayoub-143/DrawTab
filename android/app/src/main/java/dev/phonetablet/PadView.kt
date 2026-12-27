@@ -1,6 +1,7 @@
 package dev.phonetablet
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -59,6 +60,30 @@ class PadView(
             if (!v) hasMark = false
             invalidate()
         }
+    /** While the finger is lifted the laptop streams the active screen area, shown behind the pad. */
+    var screenView = true
+        set(v) {
+            field = v
+            if (!v) {
+                showFrame = false
+                if (connected) link.send("V 0\n")
+            } else if (connected && pointerId < 0) {
+                link.send("V 1\n")
+            }
+            invalidate()
+        }
+    private var frame: Bitmap? = null
+    private var showFrame = false
+    private val framePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    fun setFrame(bmp: Bitmap) {
+        frame = bmp
+        if (screenView && pointerId < 0) {
+            showFrame = true
+            invalidate()
+        }
+    }
+
     private var hasMark = false
     private var markNx = 0f
     private var markNy = 0f
@@ -117,6 +142,8 @@ class PadView(
 
     fun setConnected(c: Boolean) {
         connected = c
+        if (!c) showFrame = false
+        else if (screenView && pointerId < 0) link.send("V 1\n")
         invalidate()
     }
 
@@ -125,6 +152,8 @@ class PadView(
         aspect = w.toFloat() / h
         aspectLabel = "$w:$h"
         hasMark = false                 // the pad now means a different part of the screen
+        showFrame = false               // the old picture shows another region; a fresh one follows
+        frame = null
         computePad()
         invalidate()
     }
@@ -174,9 +203,11 @@ class PadView(
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         val r = 14f * d
         c.drawRoundRect(pad, r, r, padPaint)
+        val fr = frame
+        if (showFrame && fr != null) c.drawBitmap(fr, null, pad, framePaint)
         c.drawRoundRect(pad, r, r, borderPaint)
 
-        if (pointerId < 0 && !tailActive) {
+        if (pointerId < 0 && !tailActive && !showFrame) {
             val lines = when {
                 !connected -> listOf(
                     "Waiting for the laptop…", "",
@@ -229,6 +260,10 @@ class PadView(
                 curSize = e.getSize(0)
                 snapDx = 0f
                 snapDy = 0f
+                if (screenView) {
+                    showFrame = false           // finger covers the pad: stop streaming, hide the picture
+                    link.send("V 0\n")
+                }
                 lastNx = normX(e.getX(0))
                 lastNy = normY(e.getY(0))
                 touchX = e.getX(0)
@@ -324,6 +359,7 @@ class PadView(
     private fun endFinger(time: Long) {
         pointerId = -1
         touchX = -1f
+        if (screenView) link.send("V 1\n")     // finger lifted: show the screen again
         if (rememberLast) {
             hasMark = true
             markNx = lastNx

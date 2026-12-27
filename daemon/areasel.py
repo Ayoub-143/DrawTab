@@ -313,6 +313,10 @@ class AreaController:
         except (OSError, ValueError, KeyError, TypeError, AreaError):
             pass
 
+    def capture_rect(self):
+        """What the phone should be shown: the chosen area, or the whole mapped screen."""
+        return self.rect or self.geometry()
+
     def current_aspect(self):
         self.restore()
         return (self.rect[2], self.rect[3]) if self.rect else self.base_aspect

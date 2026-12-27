@@ -46,6 +46,15 @@ A diagonal line with rising pressure is drawn after 3 seconds. If that works, th
 | `phonetablet restart` / `stop` / `start` | Control the service |
 | `phonetablet uninstall` | Remove everything |
 
+## Screen view and Big pad
+
+**Screen view:** when you lift your finger, the pad on the phone shows a live picture of your drawing area (the whole screen, or the box from `phonetablet area`). Put your finger down and the picture hides so it doesn't get in the way. About 5 pictures a second, only while your finger is up. Turn it off with the **Screen view** checkbox.
+Needs `grim` on Wayland (`sudo pacman -S grim`, setup tries to install it). On Windows it works without extras. The laptop's cursor shows in the picture on Linux, not on Windows.
+
+**Big pad:** tap **Big pad** in the side panel. The pad takes the whole phone screen, and a small column of mini buttons floats in the top-right corner: **Exit**, **INK** (only in Precision mode), **Stylus**, **Area**, **Full**. Volume keys still change the pressure. **Exit** brings the normal layout back.
+
+Both need the app rebuilt once: `phonetablet phone`.
+
 ## Limit the drawing area
 
 1. Tap **Area** on the phone (or run `phonetablet area`).

@@ -418,6 +418,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print events instead of creating a device")
     ap.add_argument("--screen", help="size/position the tablet is mapped to, as X,Y,W,H (default: ask the compositor)")
     ap.add_argument("--tablet-output", help="monitor name if the tablet is mapped to a single monitor (e.g. DP-1)")
+    ap.add_argument("--capture-cmd", help="(testing) command that prints a PPM image instead of grim")
     ap.add_argument("--pick-cmd", help="command that prints 'X Y W H' to choose an area (default: slurp / slop)")
     args = ap.parse_args()
     sys.stdout.reconfigure(line_buffering=True)   # so logs show up live under systemd
@@ -435,13 +436,22 @@ def main():
         geometry = lambda: areasel.linux_geometry(args.tablet_output)   # noqa: E731
     state = {"conn": None}
 
-    def notify_phone(w, h):
-        conn = state["conn"]
+    send_lock = threading.Lock()          # several threads write to the phone: keep messages whole
+
+    def send_phone(data, conn=None):
+        conn = conn or state["conn"]
         if conn is not None:
-            try:
-                conn.sendall(f"A {w} {h}\n".encode())
-            except OSError:
-                pass
+            with send_lock:
+                conn.sendall(data)
+
+    def notify_phone(w, h):
+        try:
+            send_phone(f"A {w} {h}\n".encode())
+        except OSError:
+            pass
+
+    import mirror
+    mir = mirror.Mirror(lambda: ctl.capture_rect(), send_phone, args.capture_cmd)
 
     ctl = areasel.AreaController(
         pen, geometry, lambda g: areasel.linux_pick(args.pick_cmd), notify_phone, (aw, ah),
@@ -463,9 +473,12 @@ def main():
     def serve(conn):
         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
-            conn.sendall("A {} {}\n".format(*ctl.current_aspect()).encode())
+            send_phone("A {} {}\n".format(*ctl.current_aspect()).encode(), conn)
             with conn.makefile("r", encoding="ascii", errors="replace", newline="\n") as f:
                 for line in f:
+                    if line.startswith("V"):         # phone wants / no longer wants the screen view
+                        mir.set_active(line.split()[-1:] == ["1"])
+                        continue
                     if line.startswith("R"):         # phone asked to (re)choose the area
                         threading.Thread(target=ctl.phone_request, args=(line,), daemon=True).start()
                         continue
@@ -473,6 +486,8 @@ def main():
         except (OSError, ValueError):
             pass
         finally:
+            if state["conn"] is conn:
+                mir.set_active(False)
             pen.release(conn)
             try:
                 conn.close()

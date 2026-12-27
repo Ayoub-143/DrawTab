@@ -2,11 +2,13 @@ package dev.phonetablet
 
 import android.app.Activity
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -36,6 +38,11 @@ class MainActivity : Activity() {
     private lateinit var slider: LevelSlider
     private lateinit var inkButton: Button
     private lateinit var status: TextView
+    private lateinit var leftStrip: View
+    private lateinit var sidePanel: View
+    private lateinit var miniBar: View
+    private lateinit var miniInk: Button
+    private var bigMode = false
     private val pressureToggles = mutableListOf<CheckBox>()
     private var eraser = false
     private var stylusButton = false
@@ -61,6 +68,10 @@ class MainActivity : Activity() {
                 }
             },
             onAspect = { w, h -> ui.post { pad.setAspect(w, h) } },
+            onFrame = { w, h, px ->
+                val bmp = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+                ui.post { pad.setFrame(bmp) }
+            },
         )
 
         pad = PadView(this, link, engine)
@@ -79,6 +90,7 @@ class MainActivity : Activity() {
 
         // Left strip: pressure slider normally, big INK button in precision mode.
         val left = FrameLayout(this)
+        leftStrip = left
         left.addView(slider, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         left.addView(inkButton, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
@@ -89,10 +101,22 @@ class MainActivity : Activity() {
         }
         root.addView(left, LinearLayout.LayoutParams(dp(72), LinearLayout.LayoutParams.MATCH_PARENT))
         root.addView(pad, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        root.addView(buildSidePanel(), LinearLayout.LayoutParams(dp(132), LinearLayout.LayoutParams.MATCH_PARENT))
-        setContentView(root)
+        sidePanel = buildSidePanel()
+        root.addView(sidePanel, LinearLayout.LayoutParams(dp(132), LinearLayout.LayoutParams.MATCH_PARENT))
+
+        // Big pad mode: the pad takes the whole screen, a small floating bar keeps the key buttons.
+        val screen = FrameLayout(this)
+        screen.addView(root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        miniBar = buildMiniBar()
+        screen.addView(
+            miniBar,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+                .apply { setMargins(0, dp(6), dp(6), 0) },
+        )
+        setContentView(screen)
 
         applyPrecision(prefs.getBoolean("precision", false))
+        applyBigPad(prefs.getBoolean("bigpad", false))
         goImmersive()
     }
 
@@ -142,7 +166,58 @@ class MainActivity : Activity() {
         slider.visibility = if (on) View.GONE else View.VISIBLE
         inkButton.visibility = if (on) View.VISIBLE else View.GONE
         pressureToggles.forEach { it.visibility = if (on) View.GONE else View.VISIBLE }
+        miniInk.visibility = if (on && bigMode) View.VISIBLE else View.GONE
         savePref("precision", on)
+    }
+
+    // ------------------------------------------------------------------ big pad mode
+
+    private fun applyBigPad(on: Boolean) {
+        bigMode = on
+        leftStrip.visibility = if (on) View.GONE else View.VISIBLE
+        sidePanel.visibility = if (on) View.GONE else View.VISIBLE
+        miniBar.visibility = if (on) View.VISIBLE else View.GONE
+        miniInk.visibility = if (on && pad.aimMode) View.VISIBLE else View.GONE
+        savePref("bigpad", on)
+    }
+
+    /** Small floating buttons shown in big pad mode (top right corner). */
+    private fun buildMiniBar(): View {
+        fun mini(b: Button): Button = b.apply {
+            textSize = 10f
+            setAllCaps(false)
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(2), 0, dp(2), 0)
+        }
+        fun lp() = LinearLayout.LayoutParams(dp(54), dp(38)).apply { bottomMargin = dp(4) }
+        fun click(label: String, action: () -> Unit) =
+            mini(Button(this).apply { text = label; setOnClickListener { action() } })
+
+        miniInk = mini(holdButton("INK") { held -> pad.setInkHeld(held) })
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            alpha = 0.8f
+            addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
+                if (Build.VERSION.SDK_INT >= 29) {
+                    v.systemGestureExclusionRects = listOf(Rect(0, 0, r - l, b - t))
+                }
+            }
+        }
+        bar.addView(click("Exit") { applyBigPad(false) }, lp())
+        bar.addView(miniInk, lp())
+        bar.addView(
+            mini(holdButton("Stylus") { held ->
+                stylusButton = held
+                link.send("S ${if (held) 1 else 0}\n")
+            }),
+            lp(),
+        )
+        bar.addView(click("Area") { link.send("R\n") }, lp())
+        bar.addView(click("Full") { link.send("R0\n") }, lp())
+        return bar
     }
 
     // ------------------------------------------------------------------ side panel
@@ -164,6 +239,8 @@ class MainActivity : Activity() {
         toggles.addView(toggle("Precision", prefs.getBoolean("precision", false)) { applyPrecision(it) })
         pad.rememberLast = prefs.getBoolean("lastpoint", true)
         toggles.addView(toggle("Last point", pad.rememberLast) { pad.rememberLast = it; savePref("lastpoint", it) })
+        pad.screenView = prefs.getBoolean("screenview", true)
+        toggles.addView(toggle("Screen view", pad.screenView) { pad.screenView = it; savePref("screenview", it) })
         toggles.addView(toggle("Eraser", false) { on ->
             eraser = on
             link.send("E ${if (on) 1 else 0}\n")
@@ -191,6 +268,13 @@ class MainActivity : Activity() {
         areaRow.addView(areaButton("Area", "R\n"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         areaRow.addView(areaButton("Full", "R0\n"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(areaRow)
+
+        col.addView(Button(this).apply {
+            text = "Big pad"
+            textSize = 12f
+            setAllCaps(false)
+            setOnClickListener { applyBigPad(true) }
+        })
 
         col.addView(holdButton("Stylus btn") { held ->
             stylusButton = held
