@@ -21,7 +21,7 @@ Paint, OneNote...) see an ordinary pen with pressure and hover.
   `phonetablet phone` (it picks up `phonetablet.apk` placed next to the scripts in
   `%LOCALAPPDATA%\phonetablet`), or `powershell -File install-phone.ps1 -Apk C:\path\app-debug.apk`.
   (The Linux build puts it at `android/app/build/outputs/apk/debug/app-debug.apk`.)
-- **Build it on Windows:** just answer Enter at the app question. It downloads JDK 17 and the Android
+- **Build it on Windows:** just answer Enter at the app question. It downloads JDK 25 and the Android
   SDK (about 1 GB, one time) and builds. Use `phonetablet phone rebuild` to build again later.
 
 ## Daily use

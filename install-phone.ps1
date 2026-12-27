@@ -1,7 +1,7 @@
 # Installs the Android app on your phone from Windows.
 #   - If an APK is available (-Apk, phonetablet.apk next to this script, or an earlier build), it installs that.
 #     Easiest: copy the app-debug.apk that the Linux build produced and pass it with -Apk.
-#   - Otherwise it builds the app here (downloads JDK 17 + Android SDK the first time, ~1 GB).
+#   - Otherwise it builds the app here (downloads JDK 25 + Android SDK the first time, ~1 GB).
 # Run via:  phonetablet phone      (add 'rebuild' to ignore an existing APK and build again)
 param([string]$Apk = "", [switch]$Rebuild)
 $ErrorActionPreference = "Continue"
@@ -23,14 +23,23 @@ function Find-Adb {
     return $null
 }
 
-function Find-Jdk17 {
+function Test-Jdk25($dir) {
+    # a real JDK 25 has bin\javac.exe and a "release" file saying JAVA_VERSION="25..."
+    if (-not $dir) { return $false }
+    if (-not (Test-Path (Join-Path $dir "bin\javac.exe"))) { return $false }
+    $rel = Join-Path $dir "release"
+    if (-not (Test-Path $rel)) { return $false }
+    return [bool](Select-String -Path $rel -Pattern '^JAVA_VERSION="25' -Quiet)
+}
+
+function Find-Jdk25 {
     $roots = @($env:JAVA_HOME)
     foreach ($base in @("$env:ProgramFiles\Eclipse Adoptium", "$env:ProgramFiles\Microsoft", "$env:ProgramFiles\Java")) {
-        $roots += Get-ChildItem $base -Directory -Filter "jdk-17*" -ErrorAction SilentlyContinue |
+        $roots += Get-ChildItem $base -Directory -Filter "jdk-25*" -ErrorAction SilentlyContinue |
             Select-Object -ExpandProperty FullName
     }
     foreach ($r in $roots) {
-        if ($r -and ($r -match '17') -and (Test-Path (Join-Path $r "bin\javac.exe"))) { return $r }
+        if (Test-Jdk25 $r) { return $r }
     }
     return $null
 }
@@ -51,23 +60,23 @@ if (-not $Apk) {
     Write-Host "  2. Settings > System > Developer options > turn on 'USB debugging'"
     Write-Host "  3. Plug the phone into the PC with a USB cable"
 
-    # JDK 17
-    $jdk = Find-Jdk17
+    # JDK 25 (Gradle 9.1+ is the first Gradle that runs on it; the app itself is still compiled for Java 17 bytecode)
+    $jdk = Find-Jdk25
     if (-not $jdk) {
         if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-            Fail "JDK 17 is needed. Install 'Temurin 17' from https://adoptium.net and run this again."
+            Fail "JDK 25 is needed. Install 'Temurin 25' from https://adoptium.net and run this again."
         }
-        Say "Installing JDK 17"
-        winget install -e --id EclipseAdoptium.Temurin.17.JDK --silent --accept-package-agreements --accept-source-agreements
-        $jdk = Find-Jdk17
-        if (-not $jdk) { Fail "JDK 17 was installed but not found. Open a new terminal and run: phonetablet phone" }
+        Say "Installing JDK 25"
+        winget install -e --id EclipseAdoptium.Temurin.25.JDK --silent --accept-package-agreements --accept-source-agreements
+        $jdk = Find-Jdk25
+        if (-not $jdk) { Fail "JDK 25 was installed but not found. Open a new terminal and run: phonetablet phone" }
     }
     $env:JAVA_HOME = $jdk
     $env:Path = "$jdk\bin;$env:Path"
 
     # Android SDK
     $sm = Join-Path $Sdk "cmdline-tools\latest\bin\sdkmanager.bat"
-    if (-not (Test-Path (Join-Path $Sdk "platforms\android-34")) -or -not (Test-Path (Join-Path $Sdk "build-tools\34.0.0"))) {
+    if (-not (Test-Path (Join-Path $Sdk "platforms\android-34")) -or -not (Test-Path (Join-Path $Sdk "build-tools\36.0.0"))) {
         Say "Downloading the Android SDK parts needed to build"
         Write-Host "This accepts Google's Android SDK license: https://developer.android.com/studio/terms"
         if (-not (Ask "Continue?")) { exit 1 }
@@ -88,7 +97,7 @@ if (-not $Apk) {
             Remove-Item $zip -Force -ErrorAction SilentlyContinue
         }
         1..60 | ForEach-Object { "y" } | & $sm "--sdk_root=$Sdk" --licenses | Out-Null
-        & $sm "--sdk_root=$Sdk" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+        & $sm "--sdk_root=$Sdk" "platform-tools" "platforms;android-34" "build-tools;36.0.0"
     }
 
     # Build

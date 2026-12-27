@@ -18,7 +18,7 @@ On the laptop:
 
 That's the whole thing. It installs adb, allows virtual tablets (asks for sudo once), installs the
 daemon as a background service that starts at every login, and then offers to build and install
-the phone app for you (no Android Studio needed; it fetches JDK 17 and the Android SDK itself).
+the phone app for you (no Android Studio needed; it fetches JDK 25 and the Android SDK itself).
 
 The only thing it can't do for you is switch on USB debugging on the phone, once:
 Settings > About phone > tap *Build number* 7 times, then Settings > System > Developer options > *USB debugging*.

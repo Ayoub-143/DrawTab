@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Android app on this laptop and installs it on your phone. No Android Studio needed.
-# Downloads what it needs (JDK 17, Android SDK) the first time. Run via:  phonetablet phone
+# Downloads what it needs (JDK 25, Android SDK) the first time. Run via:  phonetablet phone
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/common.sh"
@@ -8,24 +8,46 @@ APP="$HERE/android"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.local/share/phonetablet-sdk}}"
 CMDLINE_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
 
-# ---- JDK 17 (the Android Gradle plugin used here needs exactly 17, not newer)
-find_jdk17() {
+# ---- JDK 25 (Gradle 9.1+ is the first Gradle that runs on it; the app itself is still compiled for Java 17 bytecode)
+JDK_DIR="$HOME/.local/share/phonetablet-jdk"
+is_jdk25() { [ -x "$1/bin/javac" ] && grep -q '^JAVA_VERSION="25' "$1/release" 2>/dev/null; }
+find_jdk25() {
   local d
-  for d in /usr/lib/jvm/java-17-openjdk /usr/lib/jvm/java-17-openjdk-amd64 /usr/lib/jvm/jdk-17* /usr/lib/jvm/java-17-*; do
-    if [ -x "$d/bin/javac" ]; then echo "$d"; return 0; fi
+  for d in /usr/lib/jvm/java-25-openjdk /usr/lib/jvm/java-25-openjdk-* /usr/lib/jvm/jdk-25* /usr/lib/jvm/java-25-* \
+           /usr/lib/jvm/temurin-25* "$JDK_DIR"/jdk-25* "$JDK_DIR"/*; do
+    if is_jdk25 "$d"; then echo "$d"; return 0; fi
   done
   return 1
 }
-if ! JAVA_HOME="$(find_jdk17)"; then
-  say "Installing JDK 17 (needed to build the app)"
-  pm_install jdk17-openjdk openjdk-17-jdk java-17-openjdk-devel
-  JAVA_HOME="$(find_jdk17)" || { echo "JDK 17 still not found after install."; exit 1; }
+# Last resort for distros without a JDK 25 package: download Temurin 25 (no root needed).
+download_jdk25() {
+  local arch tmp
+  case "$(uname -m)" in
+    x86_64) arch=x64 ;;
+    aarch64|arm64) arch=aarch64 ;;
+    *) echo "No JDK 25 download for $(uname -m)."; return 1 ;;
+  esac
+  command -v curl >/dev/null 2>&1 || pm_install curl curl curl
+  tmp="$(mktemp -d)"
+  curl -fL --progress-bar "https://api.adoptium.net/v3/binary/latest/25/ga/linux/$arch/jdk/hotspot/normal/eclipse" -o "$tmp/jdk.tar.gz" || return 1
+  mkdir -p "$JDK_DIR"
+  tar -xzf "$tmp/jdk.tar.gz" -C "$JDK_DIR" || return 1
+  rm -rf "$tmp"
+}
+if ! JAVA_HOME="$(find_jdk25)"; then
+  say "Installing JDK 25 (needed to build the app)"
+  ( pm_install jdk25-openjdk openjdk-25-jdk java-25-openjdk-devel ) || true
+  if ! JAVA_HOME="$(find_jdk25)"; then
+    echo "No JDK 25 package for this system - downloading Temurin 25 instead."
+    download_jdk25 || true
+    JAVA_HOME="$(find_jdk25)" || { echo "JDK 25 not found. Install it (Arch: sudo pacman -S jdk25-openjdk) and run this again."; exit 1; }
+  fi
 fi
 export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
 
 # ---- Android SDK (command-line tools only)
 SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
-if [ ! -d "$SDK/platforms/android-34" ] || [ ! -d "$SDK/build-tools/34.0.0" ]; then
+if [ ! -d "$SDK/platforms/android-34" ] || [ ! -d "$SDK/build-tools/36.0.0" ]; then
   say "Downloading the Android SDK parts needed to build (one time, a few hundred MB)"
   echo "This accepts Google's Android SDK license: https://developer.android.com/studio/terms"
   ask "Continue?" || exit 1
@@ -41,7 +63,7 @@ if [ ! -d "$SDK/platforms/android-34" ] || [ ! -d "$SDK/build-tools/34.0.0" ]; t
     rm -rf "$tmp"
   fi
   yes | "$SDKMGR" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
-  "$SDKMGR" --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+  "$SDKMGR" --sdk_root="$SDK" "platform-tools" "platforms;android-34" "build-tools;36.0.0"
 fi
 echo "sdk.dir=$SDK" > "$APP/local.properties"
 

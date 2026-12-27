@@ -22,4 +22,4 @@ fi
 say "Removing files"
 rm -f "$HOME/.local/bin/phonetablet"
 rm -rf "$HOME/.config/phonetablet" "$HOME/.local/share/phonetablet"
-echo "Gone. (The downloaded Android SDK, if any, is in ~/.local/share/phonetablet-sdk - delete it to free space.)"
+echo "Gone. (Downloads from building the phone app, if any, are in ~/.local/share/phonetablet-sdk (Android SDK) and ~/.local/share/phonetablet-jdk (JDK 25) - delete them to free space.)"
